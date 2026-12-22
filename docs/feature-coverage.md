@@ -61,6 +61,8 @@ Automatic Start/Proceed with/plain feature goals, continuing and scheduled backl
 
 Full-width layout: planner screens and setup use all available browser width, with navigation anchored to the left. See [Timeline layout](user-manual.md#timeline) and [layout regressions](../tests/app-layout.spec.ts), [navigation checks](../tests/sidebar.spec.ts), [responsive QA](../tests/full-qa.spec.ts).
 
+[Sidebar navigation](user-manual.md#getting-started) opens a different screen at the top and preserves the current screen’s scroll position when reselected. [Keyboard navigation](../tests/sidebar.spec.ts) covers both cases. [Visual checks](../tests/maintenance.spec.ts) verify the scroll position and full-page layout after switching from Features to Sprints & plans.
+
 ## Automatic feature and subtask status (2026-10-11)
 
 | Behavior and display                                                                                                                                                                                                                                      | Manual                                                                                                  | Regression evidence                                                                                                                                                       |

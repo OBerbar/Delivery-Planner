@@ -450,11 +450,12 @@
     },
     {
       "id": "compact-navigation",
-      "title": "Collapsible navigation and full-width page layout",
+      "title": "Collapsible navigation, screen scroll position and full-width page layout",
       "manualAnchor": "getting-started",
       "fields": ["Expand navigation", "Collapse navigation", "Current app"],
       "tests": [
         "tests/sidebar.spec.ts",
+        "tests/maintenance.spec.ts",
         "tests/app-layout.spec.ts",
         "tests/full-qa.spec.ts"
       ]

@@ -273,6 +273,10 @@ for (const viewport of [
       .toHaveScreenshot(`${viewport.name}-estimates-dialog.png`);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await nav(page, "Sprints & plans");
+    await expect(
+      page.getByRole("heading", { name: "Sprints & plans", exact: true }),
+    ).toBeVisible();
+    expect.soft(await page.evaluate(() => window.scrollY)).toBe(0);
     await noOverflow(page);
     await expect.soft(page).toHaveScreenshot(`${viewport.name}-sprints.png`, {
       fullPage: true,

@@ -383,6 +383,7 @@ export default function App({
             page={page}
             onSelectApp={selectApp}
             onNavigate={(next) => {
+              if (next !== page) window.scrollTo(0, 0);
               setOverviewId(null);
               setTimelineFocus(undefined);
               setPage(next);

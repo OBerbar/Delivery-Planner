@@ -21,6 +21,36 @@ test.beforeEach(async ({ page, request }) => {
 });
 test.afterEach(async ({ page }) => expect(issues.get(page)).toEqual([]));
 
+test("sidebar keeps the current screen's scroll but opens a different screen at the top", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 744, height: 1133 });
+  await page.goto("/");
+  const features = page.getByRole("button", {
+    name: "Features 2",
+    exact: true,
+  });
+  await features.click();
+  const offset = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(offset).toBeGreaterThan(0);
+  await features.press("Enter");
+  expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+  const sprints = page.getByRole("button", {
+    name: "Sprints & plans",
+    exact: true,
+  });
+  await sprints.press("Enter");
+  await expect(sprints).toHaveAttribute("aria-current", "page");
+  await expect(sprints).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(
+    page.getByRole("heading", { name: "Sprints & plans", exact: true }),
+  ).toBeInViewport();
+});
+
 test("navigation starts expanded, collapses after three idle seconds and reopens explicitly", async ({
   page,
   request,
