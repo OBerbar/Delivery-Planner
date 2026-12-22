@@ -75,6 +75,8 @@ Durable legacy upgrades run once on first load/reload through verified revision-
 
 ## Continuous feature leave periods (2026-10-11)
 
+[Feature holiday shading](user-manual.md#timeline) names the affected assignees on gold cells and feature bars. [Task and person checks](../tests/availability-timeline.spec.ts) and [timeline browser checks](../tests/timeline-view.spec.ts) cover selected and whole-app holidays, unaffected rows, overlapping holidays and collapsed absence rows.
+
 [Feature leave shading](user-manual.md#feature-leave) covers saved leave throughout each active individual work window, including member weekends, selected-person holidays and partial leave with no additional allocation loss. Hover/dialog details retain truthful capacity and explain overlaps. [Unit regressions](../tests/feature-leave.test.ts) and [browser/tablet/desktop checks](../tests/feature-leave.spec.ts) cover continuous inclusive dates, partial/full styling, unchanged data, keyboard closing and accessibility.
 
 ## Explicit blocked feature status (2026-10-12)

@@ -43,8 +43,7 @@ import {
   matchesFeatureFilters,
 } from "../lib/feature-filters";
 import { PlanningFilters } from "./PlanningFilters";
-import { calendarEvents } from "../lib/calendar-display";
-import { holidayApplies } from "../lib/availability";
+import { calendarEvents, timelineHolidays } from "../lib/calendar-display";
 import { exportTimelinePdf } from "../lib/timeline-print";
 import type { TimelinePrintScope } from "../lib/timeline-print-layout";
 import "./timeline-availability.css";
@@ -55,6 +54,26 @@ import {
   type TimelineDisplayRow,
 } from "../lib/timeline-people";
 import { plus, days, displayDate, type Schedule } from "../lib/planning";
+
+// A bar covers the middle of the cells. Include only holidays that overlap
+// this occurrence and name the assignees affected by each one.
+function barHolidayDetails(
+  holidays: ReturnType<typeof timelineHolidays>,
+  start: string,
+  end: string,
+) {
+  return holidays
+    .filter((holiday) => holiday.start <= end && holiday.end >= start)
+    .map((holiday) => {
+      const dates =
+        holiday.start === holiday.end
+          ? displayDate(holiday.start)
+          : `${displayDate(holiday.start)} – ${displayDate(holiday.end)}`;
+      return `${dates} · ${holiday.label}`;
+    })
+    .join("\n");
+}
+
 interface TimelineProps {
   focusFeatureId?: string;
   stakeholderMode?: boolean;
@@ -747,6 +766,12 @@ function TimelineView({
                     (m) => m.appId === appId && m.personId === r.personId,
                   );
                   const off = member?.weekends ?? app.weekends;
+                  const rowHolidays = timelineHolidays(
+                    availability,
+                    r.personId
+                      ? [r.personId]
+                      : r.bars.flatMap((bar) => featureAssignees(bar.feature)),
+                  );
                   return (
                     <div
                       key={r.id}
@@ -770,12 +795,9 @@ function TimelineView({
                               l.start <= date &&
                               l.end >= date,
                           ),
-                          holidays = state.holidays.filter((holiday) =>
-                            r.personId
-                              ? holidayApplies(holiday, appId, r.personId, date)
-                              : holiday.appId === appId &&
-                                holiday.date === date &&
-                                holiday.personIds === undefined,
+                          holidays = rowHolidays.filter(
+                            (holiday) =>
+                              holiday.start <= date && date <= holiday.end,
                           );
                         return (
                           <span
@@ -797,9 +819,7 @@ function TimelineView({
                                 (leave) =>
                                   `Leave: ${leave.note.trim() || "Personal leave"} · ${leave.hours === null ? "Full day off" : `${personDayLabel(leave.hours, dayLength(state, leave.personId))} off per day`}`,
                               ),
-                              ...holidays.map(
-                                (holiday) => `Holiday: ${holiday.name}`,
-                              ),
+                              ...holidays.map((holiday) => holiday.label),
                             ]
                               .filter(Boolean)
                               .join(" · ")}
@@ -849,6 +869,20 @@ function TimelineView({
                             : r.child
                               ? r.title
                               : bar.title;
+                        const holidayDetail =
+                          !r.personId && visible
+                            ? barHolidayDetails(
+                                r.bars.length === 1
+                                  ? rowHolidays
+                                  : timelineHolidays(
+                                      availability,
+                                      featureAssignees(bar.feature),
+                                    ),
+                                f.start!,
+                                f.end!,
+                              )
+                            : "";
+                        const barLabel = `${label}: ${displayDate(f.start)} – ${displayDate(f.end)} · ${statusDetail}${f.reason ? ` · ${f.reason}` : ""}${parallelDetail}${capacityDetail ? ` · ${capacityDetail}` : ""}`;
                         return visible ? (
                           <button
                             key={bar.id}
@@ -859,8 +893,11 @@ function TimelineView({
                               width: Math.max(18, (right - left) * cell - 8),
                               ...personStyle,
                             }}
-                            title={`${label}: ${displayDate(f.start)} – ${displayDate(f.end)} · ${statusDetail}${f.reason ? ` · ${f.reason}` : ""}${parallelDetail}${capacityDetail ? ` · ${capacityDetail}` : ""}`}
-                            aria-label={`${label}: ${displayDate(f.start)} – ${displayDate(f.end)} · ${statusDetail}${f.reason ? ` · ${f.reason}` : ""}${parallelDetail}${capacityDetail ? ` · ${capacityDetail}` : ""}`}
+                            title={[barLabel, holidayDetail]
+                              .filter(Boolean)
+                              .join("\n")}
+                            aria-label={barLabel}
+                            aria-description={holidayDetail || undefined}
                             onClick={() => onEdit(bar.feature)}
                           >
                             <span className="timeline-bar-title">

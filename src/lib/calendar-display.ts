@@ -12,6 +12,25 @@ export interface CalendarEvent {
   hours: number | null;
 }
 
+/** Intersect each applied holiday with the people represented by a timeline row. */
+export function timelineHolidays(events: CalendarEvent[], personIds: string[]) {
+  const assigned = new Set(personIds);
+  return events.flatMap((event) => {
+    if (event.kind !== "holiday") return [];
+    const names = event.personNames.filter((_, i) =>
+      assigned.has(event.personIds[i]),
+    );
+    if (!names.length) return [];
+    return [
+      {
+        start: event.start,
+        end: event.end,
+        label: `Holiday: ${event.name} · Off: ${names.join(", ")}`,
+      },
+    ];
+  });
+}
+
 export function calendarEvents(
   state: PlannerState,
   appId: string,

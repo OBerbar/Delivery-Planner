@@ -258,7 +258,12 @@
         "Save holiday",
         "Clear selection"
       ],
-      "tests": ["tests/calendar-templates.spec.ts", "tests/full-qa.spec.ts"]
+      "tests": [
+        "tests/calendar-templates.spec.ts",
+        "tests/full-qa.spec.ts",
+        "tests/availability-timeline.spec.ts",
+        "tests/timeline-view.spec.ts"
+      ]
     },
     {
       "id": "templates",

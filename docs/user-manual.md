@@ -1,6 +1,6 @@
 # Delivery Studio user manual
 
-This manual explains the local planner, with documentation updated on 2026-11-17. It is maintained with every change affecting users. Read the field tables alongside each workflow: a field can appear only after selecting a particular mode. Dates use your browser's local calendar and include both the start and end day.
+This manual explains the local planner, with documentation updated on 2026-12-22. It is maintained with every change affecting users. Read the field tables alongside each workflow: a field can appear only after selecting a particular mode. Dates use your browser's local calendar and include both the start and end day.
 
 <a id="quick-delivery-check"></a>
 
@@ -449,7 +449,9 @@ Overlapping feature bars stack inside that person's row, which grows to keep the
 
 The timeline uses lavender shading for weekends, peach for personal leave (striped on work rows), and gold for holidays. Stronger fills and borders distinguish these nonworking periods from ordinary workdays; the legend uses matching colors. Names, dates, day amounts and hover/focus descriptions remain available, so color is not the only indicator.
 
-Feature labels stay visible as the chart scrolls. Hover a truncated feature label to read its full title. Today has a vertical marker. Sprint bands show their inclusive dates; dependency arrows link scheduled work. Absences appear even for people without assignments and when there are no features. Matching consecutive holiday dates merge visually into a range. Selected-person holidays affect only those people's rows. Partial leave displays working days off per day. Calendar bars are focusable for their description; editing personal leave is available from its list.
+Feature labels stay visible as the chart scrolls. Hover a truncated feature label to read its full title. Today has a vertical marker. Sprint bands show their inclusive dates; dependency arrows link scheduled work. Absences appear even for people without assignments and when there are no features. Matching consecutive holiday dates merge visually into a range. In **By person** and expanded task rows, a holiday appears only for the people it covers. Partial leave displays working days off per day. Calendar bars are focusable for their description; editing personal leave is available from its list.
+
+In **By feature**, a gold cell means at least one assignee has a holiday that day. Hover over the cell to see the holiday name and which assignees are off. For example, if Alex and Sam share a feature and only Sam observes a regional holiday, the tooltip lists Sam. A holiday for someone outside the feature leaves its row unchanged. The feature bar tooltip also lists the holidays within its dates. For repeated features, the row includes all displayed occurrences and each bar lists only its own assignees’ holidays.
 
 Choose the chevron or **Leaves & holidays** heading above the absence rows to collapse them, then choose it again to expand. The entry count remains visible. Keyboard users can focus this button and press Space or Enter; its accessible name changes between **Collapse leaves and holidays** and **Expand leaves and holidays**, with its expanded state announced. Collapsing removes the detailed absence rows from the view and keyboard navigation, including when there are no features. Personal leave/holiday shading on assigned-work rows remains visible. This display preference is remembered per app in this browser, including after reload or returning from another screen. The section is omitted if the visible window contains no absences. Nothing is saved or deleted; undo is unnecessary, and this control cannot change capacity, forecasts, commitments or plan text.
 
@@ -647,3 +649,5 @@ Apply and Discard return to normal planning. Normal Undo can reverse a successfu
 
 - 2026-11-17: Added feature backlog placement, creation and move actions, preserved occurrence data and accepted dates, capacity release, dependency waiting, and backlog exclusions from timeline and sprint planning.
 - 2026-11-17: Isolated backlog priority changes so reordering parked work preserves active priorities and forecasts across shared-person apps.
+
+- 2026-12-22 — By feature now highlights holidays that affect any assignee and names the people off in cell and bar tooltips. Scheduling and saved estimates are unchanged.
