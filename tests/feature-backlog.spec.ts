@@ -1,4 +1,9 @@
-import { test, expect } from "@playwright/test";
+import {
+  test,
+  expect,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { maintenanceFixture, fixedToday } from "../scripts/maintenance-fixture";
 import { observeBrowser } from "../scripts/browser-observability";
@@ -6,15 +11,21 @@ import { confirmSchedulingReview } from "./helpers/ui-workflows";
 import { repeatedOccurrencesFixture } from "./occurrences-fixture";
 import { schedule } from "../src/lib/planning";
 
+// Placement changes optimistically. Wait for the verified save before
+// leaving the screen or reloading, even when the old row has disappeared.
+async function confirmMove(page: Page) {
+  await confirmSchedulingReview(page);
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Saved\./ }),
+  ).toBeVisible();
+}
+
 for (const [name, width, height] of [
   ["desktop", 1440, 1000],
   ["iPad portrait", 744, 1133],
   ["iPad landscape", 1133, 744],
 ] as const) {
-  test(`${name}: backlog moves preserve data, release capacity, cancel, reload and undo @a11y`, async ({
-    page,
-    request,
-  }, testInfo) => {
+  async function openMoveReview(page: Page, request: APIRequestContext) {
     const issues = observeBrowser(page);
     await page.setViewportSize({ width, height });
     await page.clock.install({ time: new Date(`${fixedToday}T12:00:00Z`) });
@@ -25,40 +36,25 @@ for (const [name, width, height] of [
     ).toBe(true);
     await page.goto("/");
     await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
-    await page
-      .getByRole("button", {
-        name: `Move ${state.features[0].title} to backlog`,
-        exact: true,
-      })
-      .click();
+    const move = page.getByRole("button", {
+      name: `Move ${state.features[0].title} to backlog`,
+      exact: true,
+    });
+    await move.click();
     const review = page.getByRole("dialog", {
       name: "Review scheduling changes",
       exact: true,
     });
     await expect(review).toBeVisible();
-    await review
-      .getByRole("button", { name: "Keep editing", exact: true })
-      .click();
-    await expect
-      .poll(async () => (await (await request.get("/api/state")).json()).state)
-      .toEqual(state);
-    await page
-      .getByRole("button", {
-        name: `Move ${state.features[0].title} to backlog`,
-        exact: true,
-      })
-      .click();
-    await expect(review).toBeVisible();
-    await confirmSchedulingReview(page);
-    await expect(
-      page.getByText("Saved.", { exact: false }).first(),
-    ).toBeVisible();
-    const parked = await (await request.get("/api/state")).json();
-    expect(parked.state.features[0]).toEqual({
-      ...state.features[0],
-      placement: "backlog",
-    });
-    expect(parked.state.sprints).toEqual(state.sprints);
+    return { state, issues, review, move };
+  }
+
+  test(`${name}: backlog overview and keyboard navigation @a11y`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const { state, issues } = await openMoveReview(page, request);
+    await confirmMove(page);
     await page
       .getByRole("button", { name: "Backlog features", exact: true })
       .focus();
@@ -80,11 +76,35 @@ for (const [name, width, height] of [
       overview.getByRole("button", { name: "View on timeline", exact: true }),
     ).toBeDisabled();
     await page.keyboard.press("Escape");
+    await expect(overview).toBeHidden();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.screenshot({
       path: testInfo.outputPath(`backlog-${width}.png`),
       fullPage: true,
     });
+    expect(issues).toEqual([]);
+  });
+
+  test(`${name}: backlog moves preserve data, release capacity, cancel, reload and undo`, async ({
+    page,
+    request,
+  }) => {
+    const { state, issues, review, move } = await openMoveReview(page, request);
+    await review
+      .getByRole("button", { name: "Keep editing", exact: true })
+      .click();
+    await expect
+      .poll(async () => (await (await request.get("/api/state")).json()).state)
+      .toEqual(state);
+    await move.click();
+    await expect(review).toBeVisible();
+    await confirmMove(page);
+    const parked = await (await request.get("/api/state")).json();
+    expect(parked.state.features[0]).toEqual({
+      ...state.features[0],
+      placement: "backlog",
+    });
+    expect(parked.state.sprints).toEqual(state.sprints);
     await page.getByRole("button", { name: "Timeline", exact: true }).click();
     await expect(
       page.locator('.timeline-bar[data-feature-id="long"]'),
@@ -95,6 +115,7 @@ for (const [name, width, height] of [
     await page
       .getByRole("button", { name: "Undo last change", exact: true })
       .click();
+    await expect(page.getByRole("status")).toContainText("Last change undone");
     await expect(
       page.locator('.timeline-bar[data-feature-id="long"]').first(),
     ).toBeVisible();
@@ -102,20 +123,10 @@ for (const [name, width, height] of [
       .poll(async () => (await (await request.get("/api/state")).json()).state)
       .toEqual(state);
     await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
-    await page
-      .getByRole("button", {
-        name: `Move ${state.features[0].title} to backlog`,
-        exact: true,
-      })
-      .click();
+    await move.click();
     await expect(review).toBeVisible();
-    await confirmSchedulingReview(page);
-    await expect(
-      page.getByRole("button", {
-        name: `Move ${state.features[0].title} to backlog`,
-        exact: true,
-      }),
-    ).toHaveCount(0);
+    await confirmMove(page);
+    await expect(move).toHaveCount(0);
     await page.reload();
     await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
     await page
@@ -128,7 +139,7 @@ for (const [name, width, height] of [
       })
       .click();
     await expect(review).toBeVisible();
-    await confirmSchedulingReview(page);
+    await confirmMove(page);
     await expect(
       page.getByRole("button", {
         name: `Move ${state.features[0].title} to timeline`,

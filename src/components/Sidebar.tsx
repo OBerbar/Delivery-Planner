@@ -114,7 +114,11 @@ export function Sidebar({
       aria-label="Workspace navigation"
       className={`sidebar sidebar-navigation${expanded ? "" : " sidebar-collapsed"}`}
       data-expanded={expanded}
-      onPointerEnter={() => setPointerWithin(true)}
+      onPointerOver={(event) => {
+        // The picker renders in a portal. Its events bubble here, but closing
+        // it under the pointer can unmount the option without a leave event.
+        setPointerWithin(event.currentTarget.contains(event.target as Node));
+      }}
       onPointerLeave={() => setPointerWithin(false)}
       onFocusCapture={() => setFocusWithin(true)}
       onBlurCapture={(event) => {

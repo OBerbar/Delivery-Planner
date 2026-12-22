@@ -1,4 +1,9 @@
-import { test, expect } from "@playwright/test";
+import {
+  test,
+  expect,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { maintenanceFixture, fixedToday } from "../scripts/maintenance-fixture";
 import { observeBrowser } from "../scripts/browser-observability";
@@ -45,24 +50,27 @@ function overviewFixture() {
   return state;
 }
 
-test.beforeEach(async ({ page, request }) => {
+// Seed each scenario before the first navigation so WebKit only loads the plan once.
+async function openFeatures(
+  page: Page,
+  request: APIRequestContext,
+  state = overviewFixture(),
+) {
   await page.clock.install({ time: new Date(`${fixedToday}T12:00:00Z`) });
   const { revision } = await (await request.get("/api/state")).json();
-  expect(
-    (
-      await request.put("/api/state", {
-        data: { state: overviewFixture(), revision },
-      })
-    ).ok(),
-  ).toBe(true);
+  const response = await request.put("/api/state", {
+    data: { state, revision },
+  });
+  expect(response.ok()).toBe(true);
   await page.goto("/");
   await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
-});
+}
 
 test("feature name opens read-only overview with effort, dates and constraints without a commitment", async ({
   page,
   request,
 }) => {
+  await openFeatures(page, request);
   const issues = observeBrowser(page);
   const before = await (await request.get("/api/state")).json();
   const trigger = page.getByRole("button", {
@@ -126,6 +134,7 @@ test("pencil and overview Edit feature retain editing and cancel without changin
   page,
   request,
 }) => {
+  await openFeatures(page, request);
   const before = await (await request.get("/api/state")).json();
   await page
     .getByRole("button", { name: "Edit Checkout overview", exact: true })
@@ -167,6 +176,7 @@ test("View on timeline resets shared filters and focuses the selected feature", 
   page,
   request,
 }) => {
+  await openFeatures(page, request);
   const before = await (await request.get("/api/state")).json();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await page.getByRole("button", { name: /Filter by person/ }).click();
@@ -209,10 +219,7 @@ for (const [name, width, height] of [
     const state = overviewFixture();
     state.features[1].assigneeEstimates![1].value = 2;
     state.features[1].estimateEffort![1].hours = 16;
-    const { revision } = await (await request.get("/api/state")).json();
-    await request.put("/api/state", { data: { state, revision } });
-    await page.reload();
-    await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+    await openFeatures(page, request, state);
     const before = await (await request.get("/api/state")).json();
     await page
       .getByRole("button", { name: "Checkout overview", exact: true })
@@ -298,10 +305,7 @@ test("shows accepted risk and Ignore leave while excluding that leave from const
   state.features[1].ignoreLeave = true;
   state.features[1].committed = true;
   state.features[1].commitment = { end: "2030-01-07", acceptedAt: fixedToday };
-  const { revision } = await (await request.get("/api/state")).json();
-  await request.put("/api/state", { data: { state, revision } });
-  await page.reload();
-  await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+  await openFeatures(page, request, state);
   await page
     .getByRole("button", { name: "Checkout overview", exact: true })
     .click();
@@ -334,10 +338,7 @@ test("unscheduled work has warnings and no invented finish or delivery determine
       dependsOn: ["cycle"],
     },
   ];
-  const { revision } = await (await request.get("/api/state")).json();
-  await request.put("/api/state", { data: { state, revision } });
-  await page.reload();
-  await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+  await openFeatures(page, request, state);
   const before = await (await request.get("/api/state")).json();
   await page
     .getByRole("button", { name: "Checkout overview", exact: true })
@@ -384,10 +385,7 @@ test("completed legacy work retains historical dates without inventing recorded 
   state.features[1].status = "done";
   state.features[1].actualStart = "2029-12-03";
   state.features[1].actualEnd = "2029-12-05";
-  const { revision } = await (await request.get("/api/state")).json();
-  await request.put("/api/state", { data: { state, revision } });
-  await page.reload();
-  await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+  await openFeatures(page, request, state);
   await page
     .getByRole("button", { name: "Checkout overview", exact: true })
     .click();
@@ -405,6 +403,7 @@ test("What-if overview uses temporary forecasts without saving", async ({
   page,
   request,
 }) => {
+  await openFeatures(page, request);
   const before = await (await request.get("/api/state")).json();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await page
@@ -440,10 +439,7 @@ test("whole-team summary preserves equal saved estimates when allocations produc
     { personId: "p", hours: 40 },
     { personId: "q", hours: 20 },
   ];
-  const { revision } = await (await request.get("/api/state")).json();
-  await request.put("/api/state", { data: { state, revision } });
-  await page.reload();
-  await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+  await openFeatures(page, request, state);
   await page
     .getByRole("button", { name: "Checkout overview", exact: true })
     .click();
@@ -488,12 +484,7 @@ for (const [name, width, height] of [
         personIds: ["q"],
       },
     ];
-    const { revision } = await (await request.get("/api/state")).json();
-    expect(
-      (await request.put("/api/state", { data: { state, revision } })).ok(),
-    ).toBe(true);
-    await page.reload();
-    await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+    await openFeatures(page, request, state);
     const before = await (await request.get("/api/state")).json();
     await page
       .getByRole("button", { name: "Checkout overview", exact: true })
@@ -629,12 +620,7 @@ test("forecast summary keeps controlling dependencies and explicit start restric
       dependsOn: ["fix-task"],
     },
   ];
-  const { revision } = await (await request.get("/api/state")).json();
-  expect(
-    (await request.put("/api/state", { data: { state, revision } })).ok(),
-  ).toBe(true);
-  await page.reload();
-  await page.getByRole("button", { name: /^Features(?:\s|$)/ }).click();
+  await openFeatures(page, request, state);
   await page
     .getByRole("button", { name: "Checkout overview", exact: true })
     .click();

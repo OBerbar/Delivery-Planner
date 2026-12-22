@@ -450,7 +450,7 @@
     },
     {
       "id": "compact-navigation",
-      "title": "Collapsible navigation, screen scroll position and full-width page layout",
+      "title": "Sidebar idle collapse, app picker, screen scroll position and full-width page layout",
       "manualAnchor": "getting-started",
       "fields": ["Expand navigation", "Collapse navigation", "Current app"],
       "tests": [
