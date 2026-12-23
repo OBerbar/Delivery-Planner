@@ -21,6 +21,51 @@ test.beforeEach(async ({ page, request }) => {
 });
 test.afterEach(async ({ page }) => expect(issues.get(page)).toEqual([]));
 
+async function leaveNavigation(page: Page) {
+  // Clicking a non-focusable heading can leave WebKit's focus on the picker.
+  // Confirm both conditions for the idle timer before advancing its clock.
+  const outside = page.getByRole("button", {
+    name: "Add feature",
+    exact: true,
+  });
+  await outside.hover();
+  await outside.focus();
+  await expect(outside).toBeFocused();
+  await expect(
+    page.locator(".sidebar-navigation:is(:hover, :focus-within)"),
+  ).toHaveCount(0);
+}
+
+test("sidebar keeps the current screen's scroll but opens a different screen at the top", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 744, height: 1133 });
+  await page.goto("/");
+  const features = page.getByRole("button", {
+    name: "Features 2",
+    exact: true,
+  });
+  await features.click();
+  const offset = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(offset).toBeGreaterThan(0);
+  await features.press("Enter");
+  expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+  const sprints = page.getByRole("button", {
+    name: "Sprints & plans",
+    exact: true,
+  });
+  await sprints.press("Enter");
+  await expect(sprints).toHaveAttribute("aria-current", "page");
+  await expect(sprints).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(
+    page.getByRole("heading", { name: "Sprints & plans", exact: true }),
+  ).toBeInViewport();
+});
+
 test("navigation starts expanded, collapses after three idle seconds and reopens explicitly", async ({
   page,
   request,
@@ -74,8 +119,7 @@ test("pointer and keyboard focus protect navigation until interaction leaves", a
   await page.getByRole("button", { name: "Timeline", exact: true }).focus();
   await page.clock.runFor(4000);
   await expect(collapse).toBeVisible();
-  await page.getByRole("heading", { level: 1 }).click();
-  await page.mouse.move(700, 500);
+  await leaveNavigation(page);
   await page.clock.runFor(3000);
   await expect(expand).toBeVisible();
 });
@@ -100,8 +144,7 @@ test("collapsed app picker stays open while choosing and updates the current app
   // FocusScope restores the trigger on a frame after the closing portal unmounts.
   await page.clock.runFor(32);
   await expect(page.getByRole("button", { name: /Current app/ })).toBeFocused();
-  await page.getByRole("heading", { level: 1 }).click();
-  await page.mouse.move(700, 500);
+  await leaveNavigation(page);
   await page.clock.runFor(3000);
   const expand = page.getByRole("button", {
     name: "Expand navigation",

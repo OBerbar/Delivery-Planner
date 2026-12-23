@@ -61,6 +61,8 @@ Automatic Start/Proceed with/plain feature goals, continuing and scheduled backl
 
 Full-width layout: planner screens and setup use all available browser width, with navigation anchored to the left. See [Timeline layout](user-manual.md#timeline) and [layout regressions](../tests/app-layout.spec.ts), [navigation checks](../tests/sidebar.spec.ts), [responsive QA](../tests/full-qa.spec.ts).
 
+[Sidebar navigation](user-manual.md#getting-started) opens a different screen at the top and preserves the current screen’s scroll position when reselected. [Navigation checks](../tests/sidebar.spec.ts) cover both cases and verify that the idle timer resumes after the app picker closes and focus and pointer leave the sidebar. [Visual checks](../tests/maintenance.spec.ts) verify the scroll position and full-page layout after switching from Features to Sprints & plans.
+
 ## Automatic feature and subtask status (2026-10-11)
 
 | Behavior and display                                                                                                                                                                                                                                      | Manual                                                                                                  | Regression evidence                                                                                                                                                       |
@@ -74,6 +76,8 @@ The current field inventory above reflects the removed controls. Earlier dated r
 Durable legacy upgrades run once on first load/reload through verified revision-guarded saves, before the schedule appears, without a normal Undo entry. [Planner load regressions](../tests/planner-load.test.ts) cover metadata-only persistence, next-day reload without user edits, concurrent winning saves, old-server rejection, save errors and bounded conflict retries. [Browser migration workflow](../tests/date-status-migration.spec.ts) checks first-open metadata persistence and next-day reload without user edits. Daily status updates remain read-only.
 
 ## Continuous feature leave periods (2026-10-11)
+
+[Feature holiday shading](user-manual.md#timeline) names the affected assignees on gold cells and feature bars. [Task and person checks](../tests/availability-timeline.spec.ts) and [timeline browser checks](../tests/timeline-view.spec.ts) cover selected and whole-app holidays, unaffected rows, overlapping holidays and collapsed absence rows.
 
 [Feature leave shading](user-manual.md#feature-leave) covers saved leave throughout each active individual work window, including member weekends, selected-person holidays and partial leave with no additional allocation loss. Hover/dialog details retain truthful capacity and explain overlaps. [Unit regressions](../tests/feature-leave.test.ts) and [browser/tablet/desktop checks](../tests/feature-leave.spec.ts) cover continuous inclusive dates, partial/full styling, unchanged data, keyboard closing and accessibility.
 
@@ -116,3 +120,29 @@ Manual: [Blocked features](user-manual.md#feature-blocked), [Automatic status](u
 The existing [Why delayed?](user-manual.md#delay-explanations) control still explains only unfinished accepted commitments at risk. The new overview reuses current scheduling constraints without claiming historical causal delay or summing overlapping working-day effects into calendar duration.
 
 The Feature overview days-each summary preserves equal saved estimate inputs across different app allocations. Saved estimate and normalized Estimated effort are shown separately; task-driven work uses its task effort.
+
+## Repeated work (2026-11-05)
+
+| Behavior                                                                                                                                                                         | Controls                                                                                                      | Manual                                    | Regression evidence                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Independent sprint estimates, dates, assignees and capacity on one timeline/PDF row; shared title; atomic draft editing, selected-run deletion, history and legacy compatibility | `Occurrences`, `Add occurrence`, `Editing occurrence`, `Delete occurrence`, `Assigned sprint`, `Save feature` | [Occurrences](user-manual.md#occurrences) | [Domain tests](../tests/occurrences.test.ts), [Batch dependency tests](../tests/occurrences-batch.test.ts), [Timeline/PDF tests](../tests/timeline-occurrences.test.ts), [Browser tests](../tests/occurrences.spec.ts) |
+
+## Compact forecast explanation (2026-11-10)
+
+[What shapes this forecast?](user-manual.md#feature-overview) prioritizes unscheduled contributors and tied delivery setters, with other people collapsed. Relevant competing work, leave, holidays, dependencies and explicit start restrictions remain visible within expanded people. View scheduling details reveals routine weekends, exact dates, start bounds and capacity totals. Empty categories and disabled assumptions are omitted. [Overview browser regressions](../tests/feature-overview.spec.ts) exercise read-only state retention, person ordering, disclosure with keyboard and touch, default/empty suppression, precise evidence and accessibility across desktop, iPad portrait/landscape and phone; existing [delay regressions](../tests/delay-explanation.spec.ts) preserve Why delayed? behavior.
+
+## Meaningful What-if comparisons (2026-11-10)
+
+[What-if comparison](user-manual.md#what-if) omits priority renumbering alone, explains edited feature fields and actual scheduling differences under What changed, and displays unchanged delivery/allocation once. Changed starts and person/date bookings remain distinguishable when finish dates and totals match. [Comparison regressions](../tests/what-if.test.ts) cover non-overlapping additions, content-only edits, hidden daily booking shifts, start-only forecast changes and existing capacity/day-unit comparisons. [Browser regressions](../tests/what-if.spec.ts) verify the card count, reasons, unchanged-value labels, keyboard disclosure, Undo, Discard, accessibility and saved-state retention on desktop and iPad portrait/landscape in Chromium and WebKit.
+
+## Shared multi-select planning filters (2026-11-10)
+
+[Timeline filters](user-manual.md#timeline) and [Features](user-manual.md#features) share Person, Sprint, Status and Risk selections per app. Empty/All clears a category; selections OR within categories and AND across categories. Feature search narrows matching occurrences; priority controls still follow full group order. [Filter rules](../tests/feature-filters.test.ts), [preference migration](../tests/view-preferences.test.ts), [multi-select browser workflows](../tests/planning-filters.spec.ts), [occurrence filtering](../tests/occurrences.spec.ts) and [timeline preferences](../tests/timeline-refinements.spec.ts) cover migration, selection/deselection, keyboard, search/reset, screen/app/reload persistence, accessible responsive layouts and no saved workspace writes.
+
+## Feature backlog (2026-11-17)
+
+| Behavior                                                                                                                               | Manual                                    | Regression evidence                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------- |
+| Create or move whole features between Timeline and Backlog; retain scope, occurrences, effort and commitments while releasing bookings | [Backlog](user-manual.md#feature-backlog) | `tests/feature-backlog.test.ts`, `tests/feature-backlog.spec.ts` |
+
+[Backlog browser checks](../tests/feature-backlog.spec.ts) wait for save confirmation before reloading. Separate keyboard and accessibility checks cover the backlog overview on desktop and both tablet orientations.

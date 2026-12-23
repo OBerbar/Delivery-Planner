@@ -1,7 +1,20 @@
+import { occurrenceGroupId } from "../lib/occurrences";
+import { PlanningFilters } from "./PlanningFilters";
+import { useViewPreferences } from "../lib/use-view-preferences";
+import {
+  hasFeatureFilters,
+  matchesFeatureFilters,
+} from "../lib/feature-filters";
 import { dayLength, dayLabel, remainingFeatureDays } from "../lib/working-days";
 import { usePlanningMode } from "../lib/planning-mode";
 import { formError } from "../lib/model";
 import { featureStatus, statusLabels } from "../lib/date-status";
+import {
+  createOccurrence,
+  featureOccurrences,
+  groupOccurrences,
+  occurrenceLabel,
+} from "../lib/occurrences";
 import { useState } from "react";
 import {
   Plus,
@@ -82,6 +95,7 @@ export function FeatureEditor({
   forecast,
   appId,
   feature,
+  initialPlacement = "timeline",
   onSave,
   onClose,
   busy,
@@ -90,11 +104,15 @@ export function FeatureEditor({
   forecast: Schedule;
   appId: string;
   feature?: Feature;
-  onSave: (f: Feature | null) => Promise<void>;
+  initialPlacement?: "timeline" | "backlog";
+  onSave: (features: Feature[], deletedIds?: string[]) => Promise<void>;
   onClose: () => void;
   busy: boolean;
 }) {
   const experiment = usePlanningMode();
+  const [placement, setPlacement] = useState(
+    feature ? (feature.placement ?? "timeline") : initialPlacement,
+  );
   const members = state.members.filter((m) => m.appId === appId);
   const freshTask = (): Task => ({
     id: uid(),
@@ -149,6 +167,55 @@ export function FeatureEditor({
     [breakdownDraft, setBreakdownDraft] = useState<Task[]>(() =>
       structuredClone(feature?.tasks ?? []),
     );
+  const selectedSaved = state.features.find((f) => f.id === draft.id);
+  const [pending, setPending] = useState<Record<string, Feature>>({});
+  const [sources, setSources] = useState<Record<string, Feature>>({});
+  const siblings = feature ? featureOccurrences(state.features, feature) : [];
+  const available = [
+    ...siblings,
+    ...Object.values(pending).filter(
+      (f) => !siblings.some((s) => s.id === f.id),
+    ),
+    ...(!siblings.some((f) => f.id === draft.id) && !pending[draft.id]
+      ? [draft]
+      : []),
+  ].map((f) => (f.id === draft.id ? draft : (pending[f.id] ?? f)));
+  const occurrenceState = {
+    ...state,
+    features: available.map((f) => ({
+      ...f,
+      occurrenceGroupId: feature?.occurrenceGroupId ?? feature?.id ?? draft.id,
+    })),
+  };
+  const selectOccurrence = (next: Feature) => {
+    setPending((p) => ({ ...p, [draft.id]: draft }));
+    setDraft({ ...structuredClone(next), title: draft.title });
+    setBreakdownDraft(structuredClone(next.tasks));
+    setTasksOpen(!!next.tasks.length);
+    setDetailsOpen(!!(next.description || next.link || next.completion));
+    setSchedulingOpen(
+      !!(
+        next.target ||
+        next.notBefore ||
+        next.committed ||
+        next.ignoreLeave ||
+        next.doesntAffectOtherWork
+      ),
+    );
+    setError("");
+  };
+  const addOccurrence = () => {
+    const next = createOccurrence(state, draft, today());
+    setSources((s) => ({
+      ...s,
+      [next.id]: structuredClone(
+        state.features.find((f) => f.id === draft.id) ??
+          sources[draft.id] ??
+          draft,
+      ),
+    }));
+    selectOccurrence(next);
+  };
   const patch = (v: Partial<Feature>) => setDraft((f) => ({ ...f, ...v }));
   const taskPatch = (id: string, v: Partial<Task>) =>
     patch({
@@ -156,38 +223,73 @@ export function FeatureEditor({
     });
   const submit = async () => {
     try {
-      const normalized = {
-        ...draft,
-        tasks: draft.tasks.map((t) => {
-          const complete = state.features.filter(
-            (f) =>
-              f.id !== draft.id &&
-              !f.tasks.length &&
-              featureWork(state, f).length &&
-              featureWork(state, f).every((w) => t.dependsOn.includes(w.id)),
-          );
-          const migratedIds = complete.flatMap((f) =>
-            featureWork(state, f).map((w) => w.id),
-          );
-          return complete.length
+      const drafts = Object.values({ ...pending, [draft.id]: draft });
+      const parsed: Feature[] = [];
+      for (const candidate of drafts) {
+        const normalized = {
+          ...candidate,
+          title: draft.title,
+          placement:
+            placement === "timeline" && candidate.placement === undefined
+              ? undefined
+              : placement,
+          ...(!state.features.some((f) => f.id === candidate.id) &&
+          sources[candidate.id]
             ? {
-                ...t,
-                dependsOn: t.dependsOn.filter(
-                  (id) => !migratedIds.includes(id),
-                ),
-                dependsOnFeatures: [
-                  ...new Set([
-                    ...(t.dependsOnFeatures ?? []),
-                    ...complete.map((f) => f.id),
-                  ]),
-                ],
+                planningFrom: [
+                  today(),
+                  candidate.notBefore ?? today(),
+                  state.sprints.find((s) => s.id === candidate.sprintId)
+                    ?.start ?? today(),
+                ].sort()[0],
               }
-            : t;
-        }),
-      };
-      const parsed = featureSchema.parse(
-        prepareSprintEstimate(state, normalized, today(), feature),
-      );
+            : {}),
+          tasks: candidate.tasks.map((t) => {
+            const complete = state.features.filter(
+              (f) =>
+                f.id !== candidate.id &&
+                !f.tasks.length &&
+                featureWork(state, f).length &&
+                featureWork(state, f).every((w) => t.dependsOn.includes(w.id)),
+            );
+            const migratedIds = complete.flatMap((f) =>
+              featureWork(state, f).map((w) => w.id),
+            );
+            return complete.length
+              ? {
+                  ...t,
+                  dependsOn: t.dependsOn.filter(
+                    (id) => !migratedIds.includes(id),
+                  ),
+                  dependsOnFeatures: [
+                    ...new Set([
+                      ...(t.dependsOnFeatures ?? []),
+                      ...complete.map((f) => f.id),
+                    ]),
+                  ],
+                }
+              : t;
+          }),
+        };
+        try {
+          parsed.push(
+            featureSchema.parse(
+              prepareSprintEstimate(
+                state,
+                normalized,
+                today(),
+                state.features.find((f) => f.id === candidate.id) ??
+                  sources[candidate.id],
+              ),
+            ),
+          );
+        } catch (error) {
+          if (candidate.id !== draft.id) selectOccurrence(candidate);
+          throw new Error(
+            `${available.length > 1 ? `${occurrenceLabel(occurrenceState, candidate)}: ` : ""}${formError(error)}`,
+          );
+        }
+      }
       await onSave(parsed);
     } catch (e) {
       setError(formError(e));
@@ -243,13 +345,66 @@ export function FeatureEditor({
           placeholder="What are we delivering?"
           required
         />
-        <FeatureEstimates state={state} draft={draft} onChange={patch} />
+        <Pick
+          label="Placement"
+          value={placement}
+          options={[
+            { id: "timeline", label: "Timeline" },
+            { id: "backlog", label: "Backlog" },
+          ]}
+          onChange={(value) => setPlacement(value as "timeline" | "backlog")}
+          hint={
+            placement === "backlog"
+              ? "Keeps all feature data without reserving capacity. All occurrences stay in backlog."
+              : "Schedules this feature and all its occurrences using their saved estimates and calendars."
+          }
+        />
+        {feature && (
+          <section className="occurrence-editor" aria-label="Occurrences">
+            <div className="section-heading">
+              <h3>Occurrences</h3>
+              <Button
+                variant="outline"
+                size="sm"
+                isDisabled={busy || available.length >= 100}
+                onPress={addOccurrence}
+              >
+                <Plus size={15} aria-hidden="true" /> Add occurrence
+              </Button>
+            </div>
+            {available.length > 1 && (
+              <Pick
+                label="Editing occurrence"
+                value={draft.id}
+                options={available.map((f) => ({
+                  id: f.id,
+                  label: `${occurrenceLabel(occurrenceState, f)}${state.features.some((saved) => saved.id === f.id) ? "" : " · New"}`,
+                }))}
+                onChange={(id) => {
+                  const next = available.find((f) => f.id === id);
+                  if (next) selectOccurrence(next);
+                }}
+              />
+            )}
+            <p className="helper">
+              Each occurrence has its own sprint, estimate and assignees. The
+              title is shared. Save feature saves all occurrence edits; Cancel
+              discards them.
+            </p>
+          </section>
+        )}
+        <FeatureEstimates
+          key={draft.id}
+          state={state}
+          draft={draft}
+          onChange={patch}
+        />
         {state.sprints.some((s) => s.appId === appId) && (
           <Pick
             label="Assigned sprint"
             value={draft.sprintId ?? "none"}
             options={[
-              { id: "none", label: "Backlog / not assigned" },
+              { id: "none", label: "No sprint assigned" },
               ...state.sprints
                 .filter((s) => s.appId === appId)
                 .map((s) => ({
@@ -356,7 +511,7 @@ export function FeatureEditor({
             </p>
             <fieldset
               className="commitment-toggle"
-              disabled={busy || experiment}
+              disabled={busy || experiment || placement === "backlog"}
             >
               <Check
                 label="Accept delivery date"
@@ -365,8 +520,8 @@ export function FeatureEditor({
                   patch({
                     committed,
                     commitment:
-                      committed && feature?.committed
-                        ? feature.commitment
+                      committed && selectedSaved?.committed
+                        ? selectedSaved.commitment
                         : undefined,
                   })
                 }
@@ -381,15 +536,15 @@ export function FeatureEditor({
               groups where work starts. Later forecasts are compared with the
               accepted delivery date.
             </p>
-            {feature?.committed && draft.committed && (
+            {selectedSaved?.committed && draft.committed && (
               <div className="commitment-editor-baseline">
                 <CommitmentDates
-                  feature={feature}
-                  result={forecast.features[feature.id]}
+                  feature={selectedSaved}
+                  result={forecast.features[selectedSaved.id]}
                 />
                 <DelayExplanation
                   state={state}
-                  feature={feature}
+                  feature={selectedSaved}
                   forecast={forecast}
                   savedEditor
                 />
@@ -561,16 +716,36 @@ export function FeatureEditor({
             <Button
               variant="danger"
               onPress={async () => {
-                if (confirm("Delete this feature? You can undo this change."))
+                if (
+                  confirm(
+                    available.length > 1
+                      ? "Delete this occurrence? Other occurrences stay unchanged. Unsaved edits will be discarded. You can undo this change."
+                      : "Delete this feature? You can undo this change.",
+                  )
+                )
                   try {
-                    await onSave(null);
+                    if (state.features.some((f) => f.id === draft.id))
+                      await onSave([], [draft.id]);
+                    else {
+                      setPending((p) =>
+                        Object.fromEntries(
+                          Object.entries(p).filter(([id]) => id !== draft.id),
+                        ),
+                      );
+                      const next = available.find((f) => f.id !== draft.id)!;
+                      setDraft({
+                        ...structuredClone(next),
+                        title: draft.title,
+                      });
+                      setBreakdownDraft(structuredClone(next.tasks));
+                    }
                   } catch (e) {
                     setError(formError(e));
                   }
               }}
             >
               <Trash2 size={15} />
-              Delete feature
+              {available.length > 1 ? "Delete occurrence" : "Delete feature"}
             </Button>
           )}
           <Button variant="ghost" onPress={onClose}>
@@ -592,6 +767,7 @@ export function Features({
   onOverview,
   onAdd,
   onMove,
+  onPlacement,
   onRefreshCommitments,
   busy,
 }: {
@@ -600,24 +776,79 @@ export function Features({
   forecast: Schedule;
   onEdit: (f: Feature) => void;
   onOverview: (f: Feature) => void;
-  onAdd: () => void;
+  onAdd: (placement: "timeline" | "backlog") => void;
   onMove: (id: string, direction: number) => void;
+  onPlacement: (
+    feature: Feature,
+    placement: "timeline" | "backlog",
+  ) => Promise<void>;
   onRefreshCommitments: (ids: string[]) => Promise<void>;
   busy: boolean;
 }) {
   const experiment = usePlanningMode();
+  const [placement, setPlacement] = useState<"timeline" | "backlog">(
+    "timeline",
+  );
   const [search, setSearch] = useState(""),
     [error, setError] = useState("");
-  const all = state.features
-      .filter((f) => f.appId === appId)
-      .sort((a, b) => a.priority - b.priority),
-    features = all.filter((f) =>
-      (f.title + " " + f.description)
+  const allRecords = state.features
+    .filter((f) => f.appId === appId)
+    .sort((a, b) => a.priority - b.priority);
+  const records = allRecords.filter(
+    (f) => (f.placement ?? "timeline") === placement,
+  );
+  const { preferences } = useViewPreferences();
+  const filtered = hasFeatureFilters(preferences);
+  const groups = groupOccurrences(records);
+  const all = groups.map((group) => group[0]);
+  const priorityByGroup = new Map(
+    groups.map((group, index) => [occurrenceGroupId(group[0]), index]),
+  );
+  const matchingRecords = records.filter(
+    (feature) =>
+      matchesFeatureFilters(
+        feature,
+        preferences,
+        forecast,
+        forecast.asOf ?? today(),
+      ) &&
+      (feature.title + " " + feature.description)
         .toLowerCase()
         .includes(search.toLowerCase()),
-    );
-  const commitments = all.filter(
-    (f) => f.committed && !forecast.features[f.id]?.done,
+  );
+  const matchingGroups = groupOccurrences(matchingRecords);
+  const visibleByGroup = new Map(
+    matchingGroups.map((group) => [occurrenceGroupId(group[0]), group]),
+  );
+  const features = matchingGroups.map((group) => group[0]);
+  const commitments = records.filter(
+    (f) =>
+      f.placement !== "backlog" &&
+      f.committed &&
+      !forecast.features[f.id]?.done,
+  );
+  const add = () => onAdd(placement);
+  const movePlacement = async (feature: Feature) => {
+    setError("");
+    try {
+      await onPlacement(
+        feature,
+        placement === "backlog" ? "timeline" : "backlog",
+      );
+    } catch (error) {
+      setError(formError(error));
+    }
+  };
+  const placementAction = (feature: Feature) => (
+    <Button
+      variant="outline"
+      size="sm"
+      isDisabled={busy}
+      aria-label={`Move ${feature.title} to ${placement === "backlog" ? "timeline" : "backlog"}`}
+      onPress={() => movePlacement(feature)}
+    >
+      {placement === "backlog" ? "Move to timeline" : "Move to backlog"}
+    </Button>
   );
   const refresh = async (ids: string[]) => {
     if (busy) return;
@@ -630,6 +861,35 @@ export function Features({
   };
   return (
     <>
+      <div className="feature-placement-toolbar">
+        <div className="segmented" role="group" aria-label="Feature placement">
+          {(["timeline", "backlog"] as const).map((value) => (
+            <button
+              key={value}
+              className={placement === value ? "selected" : ""}
+              aria-pressed={placement === value}
+              aria-label={
+                value === "backlog" ? "Backlog features" : "Timeline features"
+              }
+              onClick={() => setPlacement(value)}
+            >
+              {value === "backlog" ? "Backlog" : "Timeline"} ·{" "}
+              {
+                groupOccurrences(
+                  allRecords.filter(
+                    (f) => (f.placement ?? "timeline") === value,
+                  ),
+                ).length
+              }
+            </button>
+          ))}
+        </div>
+        {placement === "backlog" && (
+          <p className="helper">
+            Saved for later. Backlog features do not reserve capacity.
+          </p>
+        )}
+      </div>
       <div className="panel-toolbar">
         <div className="search-field">
           <Search size={17} />
@@ -650,12 +910,24 @@ export function Features({
             <RefreshCw size={15} aria-hidden="true" />
             Refresh app commitment dates
           </Button>
-          <Button onPress={onAdd} isDisabled={busy}>
+          <Button onPress={add} isDisabled={busy}>
             <Plus size={16} />
             Add feature
           </Button>
         </div>
       </div>
+      <PlanningFilters
+        state={state}
+        appId={appId}
+        screen="Features"
+        count={features.length}
+        total={groups.length}
+        occurrences={
+          records.some((feature) => feature.occurrenceGroupId)
+            ? matchingRecords.length
+            : undefined
+        }
+      />
       {!!commitments.length && (
         <p className="helper commitment-refresh-hint">
           Refresh accepts current delivery sprint endings as commitment dates
@@ -666,16 +938,23 @@ export function Features({
       {!features.length ? (
         <Empty
           title={
-            search ? "No matching features" : "Your next delivery starts here"
+            search || filtered
+              ? "No matching features"
+              : placement === "backlog"
+                ? "Your backlog is empty"
+                : "Your next delivery starts here"
           }
           detail={
-            search
-              ? "Try another title or description."
-              : "Add a feature, estimate its sprints, and select its main assignees."
+            search || filtered
+              ? "Try another search or reset the filters."
+              : placement === "backlog"
+                ? "Add a feature for later, or move one here from the timeline."
+                : "Add a feature, estimate its sprints, and select its main assignees."
           }
           action={
-            !search && (
-              <Button variant="secondary" onPress={onAdd}>
+            !search &&
+            !filtered && (
+              <Button variant="secondary" onPress={add}>
                 Add your first feature
               </Button>
             )
@@ -687,20 +966,156 @@ export function Features({
             const r = forecast.features[f.id],
               sprint = state.sprints.find((s) => s.id === f.sprintId),
               status = featureStatus(f, r ?? {}, forecast.asOf ?? today());
+            const occurrences = visibleByGroup.get(occurrenceGroupId(f))!;
+            if (featureOccurrences(state.features, f).length > 1)
+              return (
+                <article className="feature-item" key={f.id}>
+                  <div className="feature-priority">
+                    {String(
+                      (priorityByGroup.get(occurrenceGroupId(f)) ?? 0) + 1,
+                    ).padStart(2, "0")}
+                    <div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        isIconOnly
+                        aria-label={`Move ${f.title} up`}
+                        isDisabled={
+                          busy ||
+                          occurrenceGroupId(all[0]) === occurrenceGroupId(f)
+                        }
+                        onPress={() => onMove(f.id, -1)}
+                      >
+                        <ArrowUp size={13} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        isIconOnly
+                        aria-label={`Move ${f.title} down`}
+                        isDisabled={
+                          busy ||
+                          occurrenceGroupId(all.at(-1)!) ===
+                            occurrenceGroupId(f)
+                        }
+                        onPress={() => onMove(f.id, 1)}
+                      >
+                        <ArrowDown size={13} />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="feature-main">
+                    <h3>
+                      <button onClick={() => onEdit(f)}>{f.title}</button>
+                    </h3>
+                    <p>
+                      {occurrences.length}{" "}
+                      {occurrences.length === 1 ? "occurrence" : "occurrences"}{" "}
+                      ·{" "}
+                      {dayLabel(
+                        occurrences.reduce(
+                          (sum, occurrence) =>
+                            sum +
+                            remainingFeatureDays(state, occurrence, forecast),
+                          0,
+                        ),
+                      )}{" "}
+                      remaining
+                    </p>
+                    <div className="feature-occurrence-list">
+                      {occurrences.map((occurrence) => (
+                        <article key={occurrence.id}>
+                          <button onClick={() => onEdit(occurrence)}>
+                            <strong>
+                              {occurrenceLabel(state, occurrence)}
+                            </strong>
+                            <span>
+                              {occurrence.tasks.length
+                                ? `${occurrence.tasks.length} tasks`
+                                : featureEstimateLabel(occurrence)}{" "}
+                              ·{" "}
+                              {displayDate(
+                                forecast.features[occurrence.id]?.start,
+                              )}{" "}
+                              –{" "}
+                              {displayDate(
+                                forecast.features[occurrence.id]?.end,
+                              )}
+                            </span>
+                            <span
+                              className={`status-pill ${placement === "backlog" ? "backlog" : featureStatus(occurrence, forecast.features[occurrence.id] ?? {}, forecast.asOf ?? today())}`}
+                            >
+                              {placement === "backlog"
+                                ? "Backlog"
+                                : statusLabels[
+                                    featureStatus(
+                                      occurrence,
+                                      forecast.features[occurrence.id] ?? {},
+                                      forecast.asOf ?? today(),
+                                    )
+                                  ]}
+                            </span>
+                          </button>
+                          <CommitmentDates
+                            feature={occurrence}
+                            result={forecast.features[occurrence.id]}
+                          />
+                          <DelayExplanation
+                            state={state}
+                            feature={occurrence}
+                            forecast={forecast}
+                          />
+                          {occurrence.committed &&
+                            !forecast.features[occurrence.id]?.done && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Refresh commitment date for ${f.title} · ${occurrenceLabel(state, occurrence)}`}
+                                isDisabled={
+                                  busy ||
+                                  experiment ||
+                                  !forecast.features[occurrence.id]?.end
+                                }
+                                isPending={busy}
+                                onPress={() => refresh([occurrence.id])}
+                              >
+                                <RefreshCw size={13} aria-hidden="true" />{" "}
+                                Refresh commitment date
+                              </Button>
+                            )}
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="feature-item-actions">
+                    {placementAction(f)}
+                    <Button
+                      variant="ghost"
+                      isIconOnly
+                      aria-label={`Edit ${f.title}`}
+                      onPress={() => onEdit(f)}
+                    >
+                      <Pencil size={16} />
+                    </Button>
+                  </div>
+                </article>
+              );
             return (
               <article className="feature-item" key={f.id}>
                 <div className="feature-priority">
-                  {String(all.findIndex((v) => v.id === f.id) + 1).padStart(
-                    2,
-                    "0",
-                  )}
+                  {String(
+                    (priorityByGroup.get(occurrenceGroupId(f)) ?? 0) + 1,
+                  ).padStart(2, "0")}
                   <div>
                     <Button
                       variant="ghost"
                       size="sm"
                       isIconOnly
                       aria-label={`Move ${f.title} up`}
-                      isDisabled={busy || all[0].id === f.id}
+                      isDisabled={
+                        busy ||
+                        occurrenceGroupId(all[0]) === occurrenceGroupId(f)
+                      }
                       onPress={() => onMove(f.id, -1)}
                     >
                       <ArrowUp size={13} />
@@ -710,7 +1125,10 @@ export function Features({
                       size="sm"
                       isIconOnly
                       aria-label={`Move ${f.title} down`}
-                      isDisabled={busy || all.at(-1)!.id === f.id}
+                      isDisabled={
+                        busy ||
+                        occurrenceGroupId(all.at(-1)!) === occurrenceGroupId(f)
+                      }
                       onPress={() => onMove(f.id, 1)}
                     >
                       <ArrowDown size={13} />
@@ -729,8 +1147,12 @@ export function Features({
                         {f.title}
                       </button>
                     </h3>
-                    <span className={`status-pill ${status}`}>
-                      {statusLabels[status]}
+                    <span
+                      className={`status-pill ${placement === "backlog" ? "backlog" : status}`}
+                    >
+                      {placement === "backlog"
+                        ? "Backlog"
+                        : statusLabels[status]}
                     </span>
                   </div>
                   <p>{f.description || "No description yet."}</p>
@@ -745,7 +1167,9 @@ export function Features({
                         : featureEstimateLabel(f)}
                     </span>
                     <span>
-                      {sprint ? `Sprint ${sprint.number}` : "Backlog"}
+                      {sprint
+                        ? `Sprint ${sprint.number}`
+                        : "No sprint assigned"}
                     </span>
                     <span>{f.committed ? "Committed" : "Non-committed"}</span>
                     {f.doesntAffectOtherWork && (
@@ -771,8 +1195,14 @@ export function Features({
                   />
                 </div>
                 <div className="feature-dates">
-                  <small>FORECAST DELIVERY</small>
-                  <strong>{displayDate(r.end)}</strong>
+                  <small>
+                    {placement === "backlog"
+                      ? "PLACEMENT"
+                      : "FORECAST DELIVERY"}
+                  </small>
+                  <strong>
+                    {placement === "backlog" ? "Backlog" : displayDate(r.end)}
+                  </strong>
                   <CommitmentDates feature={f} result={r} />
                   {f.committed && !r.done && (
                     <Button
@@ -799,14 +1229,17 @@ export function Features({
                     ))}
                   </div>
                 </div>
-                <Button
-                  variant="ghost"
-                  isIconOnly
-                  aria-label={`Edit ${f.title}`}
-                  onPress={() => onEdit(f)}
-                >
-                  <Pencil size={16} />
-                </Button>
+                <div className="feature-item-actions">
+                  {placementAction(f)}
+                  <Button
+                    variant="ghost"
+                    isIconOnly
+                    aria-label={`Edit ${f.title}`}
+                    onPress={() => onEdit(f)}
+                  >
+                    <Pencil size={16} />
+                  </Button>
+                </div>
                 {/^https?:\/\//.test(f.link) && (
                   <a
                     href={f.link}

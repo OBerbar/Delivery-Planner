@@ -1,15 +1,19 @@
-import {
-  dayLabel,
-  personDayLabel,
-  dayLength,
-  remainingFeatureDays,
-} from "../lib/working-days";
+import { personDayLabel, dayLength } from "../lib/working-days";
+import { featureTimelineRows } from "../lib/timeline-occurrences";
+import { groupOccurrences } from "../lib/occurrences";
 import { usePlanningMode } from "../lib/planning-mode";
 import { workCapacityNote } from "../lib/capacity-notes";
 import { DelayExplanation } from "./DelayExplanation";
 import { FeatureLeaveDetails } from "./FeatureLeaveDetails";
 import { featureLeaveDays, featureLeaveSummary } from "../lib/feature-leave";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   addMonths,
   differenceInCalendarDays,
@@ -30,18 +34,16 @@ import {
 import { Button, Empty, Pick, ErrorText } from "./ui";
 import { today, type PlannerState, type Feature } from "../lib/model";
 import { dateStatus, featureStatus, statusLabels } from "../lib/date-status";
+import { featureWork, featureAssignees } from "../lib/feature-work";
+import type { TimelinePreferences } from "../lib/view-preferences";
+import { useViewPreferences } from "../lib/use-view-preferences";
 import {
-  featureWork,
-  featureEstimateLabel,
-  featureAssignees,
-} from "../lib/feature-work";
-import {
-  readTimelinePreferences,
-  writeTimelinePreferences,
-  type TimelinePreferences,
-} from "../lib/view-preferences";
-import { calendarEvents } from "../lib/calendar-display";
-import { holidayApplies } from "../lib/availability";
+  emptyFeatureFilters,
+  hasFeatureFilters,
+  matchesFeatureFilters,
+} from "../lib/feature-filters";
+import { PlanningFilters } from "./PlanningFilters";
+import { calendarEvents, timelineHolidays } from "../lib/calendar-display";
 import { exportTimelinePdf } from "../lib/timeline-print";
 import type { TimelinePrintScope } from "../lib/timeline-print-layout";
 import "./timeline-availability.css";
@@ -51,24 +53,27 @@ import {
   peopleTimelineRows,
   type TimelineDisplayRow,
 } from "../lib/timeline-people";
-import {
-  plus,
-  days,
-  displayDate,
-  type Schedule,
-  type TaskForecast,
-} from "../lib/planning";
-interface Row {
-  id: string;
-  feature: Feature;
-  title: string;
-  sub?: string;
-  personId?: string;
-  taskId?: string;
-  forecast: TaskForecast;
-  color: string;
-  child?: boolean;
+import { plus, days, displayDate, type Schedule } from "../lib/planning";
+
+// A bar covers the middle of the cells. Include only holidays that overlap
+// this occurrence and name the assignees affected by each one.
+function barHolidayDetails(
+  holidays: ReturnType<typeof timelineHolidays>,
+  start: string,
+  end: string,
+) {
+  return holidays
+    .filter((holiday) => holiday.start <= end && holiday.end >= start)
+    .map((holiday) => {
+      const dates =
+        holiday.start === holiday.end
+          ? displayDate(holiday.start)
+          : `${displayDate(holiday.start)} – ${displayDate(holiday.end)}`;
+      return `${dates} · ${holiday.label}`;
+    })
+    .join("\n");
 }
+
 interface TimelineProps {
   focusFeatureId?: string;
   stakeholderMode?: boolean;
@@ -102,25 +107,17 @@ function TimelineView({
   const memberIds = state.members
     .filter((m) => m.appId === appId)
     .map((m) => m.personId);
-  const sprints = state.sprints.filter((s) => s.appId === appId);
-  const [preferences, setPreferences] = useState(() => {
-    const saved = readTimelinePreferences(appId, today(), undefined, {
-      personIds: memberIds,
-      sprintIds: sprints.map((s) => s.id),
-    });
-    return focusFeatureId
-      ? {
-          ...saved,
-          view: "features" as const,
-          zoom: "month" as const,
-          start: forecast.features[focusFeatureId]?.start ?? currentDate,
-          person: "all",
-          sprint: "all",
-          status: "all" as const,
-          risk: "all" as const,
-        }
-      : saved;
-  });
+  const { preferences, setPreferences } = useViewPreferences();
+  useLayoutEffect(() => {
+    if (!focusFeatureId) return;
+    setPreferences((previous) => ({
+      ...previous,
+      ...emptyFeatureFilters(),
+      view: "features",
+      zoom: "month",
+      start: forecast.features[focusFeatureId]?.start ?? currentDate,
+    }));
+  }, [focusFeatureId]);
   const {
     start,
     zoom,
@@ -137,56 +134,15 @@ function TimelineView({
     key: K,
     value: TimelinePreferences[K],
   ) => setPreferences((previous) => ({ ...previous, [key]: value }));
-  useEffect(() => {
-    writeTimelinePreferences(appId, preferences);
-  }, [appId, preferences]);
-  const personExists = person === "all" || memberIds.includes(person);
-  const sprintExists =
-    sprint === "all" ||
-    sprint === "unassigned" ||
-    sprints.some((s) => s.id === sprint);
-  useEffect(() => {
-    if (!personExists || !sprintExists)
-      setPreferences((previous) => ({
-        ...previous,
-        person: personExists ? previous.person : "all",
-        sprint: sprintExists ? previous.sprint : "all",
-      }));
-  }, [personExists, sprintExists]);
   const [expanded, setExpanded] = useState<string[]>([]),
     [dragging, setDragging] = useState("");
   const allFeatures = state.features
-    .filter((f) => f.appId === appId)
+    .filter((f) => f.appId === appId && f.placement !== "backlog")
     .sort((a, b) => a.priority - b.priority);
-  const features = allFeatures.filter(
-    (f) =>
-      (person === "all" || featureAssignees(f).includes(person)) &&
-      (sprint === "all" ||
-        (sprint === "unassigned" ? !f.sprintId : f.sprintId === sprint)) &&
-      (status === "all" ||
-        featureStatus(f, forecast.features[f.id] ?? {}, currentDate) ===
-          status) &&
-      (risk === "all" ||
-        (risk === "at-risk"
-          ? !!forecast.features[f.id]?.commitmentDelayed
-          : risk === "on-track"
-            ? !!(
-                f.committed &&
-                f.commitment &&
-                !forecast.features[f.id]?.commitmentDelayed
-              )
-            : !(f.committed && f.commitment))),
+  const features = allFeatures.filter((feature) =>
+    matchesFeatureFilters(feature, preferences, forecast, currentDate),
   );
-  const filtered =
-    person !== "all" || sprint !== "all" || status !== "all" || risk !== "all";
-  const resetFilters = () =>
-    setPreferences((previous) => ({
-      ...previous,
-      person: "all",
-      sprint: "all",
-      status: "all",
-      risk: "all",
-    }));
+  const filtered = hasFeatureFilters(preferences);
   const hasCalendar =
     state.holidays.some(
       (holiday) =>
@@ -236,16 +192,46 @@ function TimelineView({
               viewport < 600 ? 14 : 5,
               (viewport - labelWidth) / baseDays,
             ),
-    width = cell * dates.length,
-    rowHeight = 72;
+    width = cell * dates.length;
   const availability = calendarEvents(state, appId, start, dates.at(-1)!);
   const featureLeaves = useMemo(
     () =>
       new Map(
-        features.map((feature) => [
-          feature.id,
-          featureLeaveDays(state, feature, forecast, start, dates.at(-1)!),
-        ]),
+        groupOccurrences(features).map((group) => {
+          const byDate = new Map<
+            string,
+            ReturnType<typeof featureLeaveDays>[number]
+          >();
+          for (const feature of group)
+            for (const day of featureLeaveDays(
+              state,
+              feature,
+              forecast,
+              start,
+              dates.at(-1)!,
+            )) {
+              const previous = byDate.get(day.date);
+              const people = [
+                ...new Map(
+                  [...(previous?.people ?? []), ...day.people].map((p) => [
+                    p.personId,
+                    p,
+                  ]),
+                ).values(),
+              ];
+              byDate.set(day.date, {
+                ...day,
+                people,
+                coverage: people.every((p) => p.remainingHours <= 0.000001)
+                  ? "full"
+                  : "partial",
+              });
+            }
+          return [
+            group[0].id,
+            [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+          ] as const;
+        }),
       ),
     [state, forecast, start, dates.at(-1), features],
   );
@@ -255,55 +241,6 @@ function TimelineView({
       new Map(values.map((day) => [day.date, day])),
     ]),
   );
-  const rows = useMemo(() => {
-    const out: Row[] = [];
-    for (const f of features) {
-      const r = forecast.features[f.id];
-      if (view === "features") {
-        out.push({
-          id: f.id,
-          feature: f,
-          title: f.title,
-          sub: f.tasks.length
-            ? `${f.tasks.length} tasks · ${dayLabel(remainingFeatureDays(state, f, forecast))} remaining`
-            : `${featureEstimateLabel(f)} · ${f.assigneeIds?.length ?? 0} assignee${f.assigneeIds?.length === 1 ? "" : "s"}`,
-          forecast: { start: r.start, end: r.end, days: [], reason: r.warning },
-          color: app.color,
-        });
-      }
-      if (!stakeholderMode && view === "features" && expanded.includes(f.id))
-        for (const t of featureWork(state, f).filter(
-          (t) => person === "all" || t.personId === person,
-        )) {
-          out.push({
-            id: t.id,
-            feature: f,
-            title: f.tasks.length
-              ? t.title
-              : state.people.find((p) => p.id === t.personId)!.name,
-            sub: `${state.people.find((p) => p.id === t.personId)!.name} · ${personDayLabel(t.hours, dayLength(state, t.personId))} · ${t.scope}`,
-            personId: t.personId,
-            taskId: t.id,
-            forecast: forecast.tasks[t.id] ?? { days: [] },
-            color:
-              dateStatus(forecast.tasks[t.id] ?? {}, currentDate) === "done"
-                ? "#34886e"
-                : app.color,
-            child: view === "features",
-          });
-        }
-    }
-    return out;
-  }, [
-    features,
-    forecast,
-    view,
-    expanded,
-    app.color,
-    state.people,
-    person,
-    stakeholderMode,
-  ]);
   const displayRows: TimelineDisplayRow[] =
     view === "people"
       ? peopleTimelineRows(
@@ -312,7 +249,9 @@ function TimelineView({
             features,
             members: state.members.filter(
               (m) =>
-                m.appId !== appId || person === "all" || m.personId === person,
+                m.appId !== appId ||
+                !person.length ||
+                person.includes(m.personId),
             ),
           },
           appId,
@@ -321,25 +260,16 @@ function TimelineView({
           dates.at(-1)!,
           cell,
         )
-      : rows.map((r, i) => ({
-          ...r,
-          height: rowHeight,
-          top: i * rowHeight,
-          bars: [
-            {
-              id: r.id,
-              feature: r.feature,
-              title: r.child ? r.title : r.feature.title,
-              forecast: r.forecast,
-              color: r.color,
-              child: r.child,
-              lane: 0,
-              taskIds: r.taskId
-                ? [r.taskId]
-                : featureWork(state, r.feature).map((t) => t.id),
-            },
-          ],
-        }));
+      : featureTimelineRows(
+          state,
+          features,
+          forecast,
+          start,
+          dates.at(-1)!,
+          cell,
+          stakeholderMode ? [] : expanded,
+          person,
+        );
   const canvasHeight = displayRows.reduce((sum, r) => sum + r.height, 0);
   const anchorByTask = new Map<string, { id: string; y: number }>();
   displayRows.forEach((row) =>
@@ -347,7 +277,7 @@ function TimelineView({
       bar.taskIds.forEach((id) =>
         anchorByTask.set(id, {
           id: `${row.id}:${bar.id}`,
-          y: row.top + (view === "people" ? 36 + bar.lane * 48 : 36),
+          y: row.top + (36 + bar.lane * 48),
         }),
       );
     }),
@@ -510,65 +440,18 @@ function TimelineView({
           </Button>
         </div>
       </div>
-      <div className="timeline-filters" aria-label="Timeline display filters">
-        <Pick
-          label="Filter by person"
-          value={person}
-          onChange={(value) => updatePreference("person", value)}
-          options={[
-            { id: "all", label: "All people" },
-            ...state.people
-              .filter((p) => memberIds.includes(p.id))
-              .map((p) => ({ id: p.id, label: p.name })),
-          ]}
-        />
-        <Pick
-          label="Filter by sprint"
-          value={sprint}
-          onChange={(value) => updatePreference("sprint", value)}
-          options={[
-            { id: "all", label: "All sprints" },
-            { id: "unassigned", label: "No assigned sprint" },
-            ...sprints.map((s) => ({ id: s.id, label: `Sprint ${s.number}` })),
-          ]}
-        />
-        <Pick
-          label="Filter by status"
-          value={status}
-          onChange={(value) =>
-            updatePreference("status", value as TimelinePreferences["status"])
-          }
-          options={[
-            { id: "all", label: "All statuses" },
-            ...Object.entries(statusLabels).map(([id, label]) => ({
-              id,
-              label,
-            })),
-          ]}
-        />
-        <Pick
-          label="Filter by risk"
-          value={risk}
-          onChange={(value) =>
-            updatePreference("risk", value as TimelinePreferences["risk"])
-          }
-          options={[
-            { id: "all", label: "All risk" },
-            { id: "at-risk", label: "At risk" },
-            { id: "on-track", label: "On track" },
-            { id: "unaccepted", label: "No accepted date" },
-          ]}
-        />
-        {filtered && (
-          <Button variant="ghost" onPress={resetFilters}>
-            Reset filters
-          </Button>
-        )}
-        <p className="timeline-filter-note">
-          Showing {features.length} of {allFeatures.length} features · Filters
-          change this view only. PDF includes all app work.
-        </p>
-      </div>
+      <PlanningFilters
+        state={state}
+        appId={appId}
+        screen="Timeline"
+        count={groupOccurrences(features).length}
+        total={groupOccurrences(allFeatures).length}
+        occurrences={
+          allFeatures.some((feature) => feature.occurrenceGroupId)
+            ? features.length
+            : undefined
+        }
+      />
       {filtered && !features.length && (
         <p className="timeline-filter-empty" role="status">
           No features match these filters.
@@ -612,7 +495,7 @@ function TimelineView({
                 </span>
                 <small>
                   {view === "people" ? `${displayRows.length} people · ` : ""}
-                  {features.length} features
+                  {groupOccurrences(features).length} features
                 </small>
               </div>
               <div className="timeline-date-head" style={{ width }}>
@@ -883,6 +766,12 @@ function TimelineView({
                     (m) => m.appId === appId && m.personId === r.personId,
                   );
                   const off = member?.weekends ?? app.weekends;
+                  const rowHolidays = timelineHolidays(
+                    availability,
+                    r.personId
+                      ? [r.personId]
+                      : r.bars.flatMap((bar) => featureAssignees(bar.feature)),
+                  );
                   return (
                     <div
                       key={r.id}
@@ -906,12 +795,9 @@ function TimelineView({
                               l.start <= date &&
                               l.end >= date,
                           ),
-                          holidays = state.holidays.filter((holiday) =>
-                            r.personId
-                              ? holidayApplies(holiday, appId, r.personId, date)
-                              : holiday.appId === appId &&
-                                holiday.date === date &&
-                                holiday.personIds === undefined,
+                          holidays = rowHolidays.filter(
+                            (holiday) =>
+                              holiday.start <= date && date <= holiday.end,
                           );
                         return (
                           <span
@@ -933,9 +819,7 @@ function TimelineView({
                                 (leave) =>
                                   `Leave: ${leave.note.trim() || "Personal leave"} · ${leave.hours === null ? "Full day off" : `${personDayLabel(leave.hours, dayLength(state, leave.personId))} off per day`}`,
                               ),
-                              ...holidays.map(
-                                (holiday) => `Holiday: ${holiday.name}`,
-                              ),
+                              ...holidays.map((holiday) => holiday.label),
                             ]
                               .filter(Boolean)
                               .join(" · ")}
@@ -976,7 +860,7 @@ function TimelineView({
                           f.end >= start &&
                           f.start <= dates.at(-1)!;
                         const personStyle =
-                          view === "people"
+                          view === "people" || r.bars.length > 1
                             ? { top: 16 + bar.lane * 48, height: 40 }
                             : {};
                         const label =
@@ -984,7 +868,21 @@ function TimelineView({
                             ? `${bar.title} · ${r.title}`
                             : r.child
                               ? r.title
-                              : r.feature!.title;
+                              : bar.title;
+                        const holidayDetail =
+                          !r.personId && visible
+                            ? barHolidayDetails(
+                                r.bars.length === 1
+                                  ? rowHolidays
+                                  : timelineHolidays(
+                                      availability,
+                                      featureAssignees(bar.feature),
+                                    ),
+                                f.start!,
+                                f.end!,
+                              )
+                            : "";
+                        const barLabel = `${label}: ${displayDate(f.start)} – ${displayDate(f.end)} · ${statusDetail}${f.reason ? ` · ${f.reason}` : ""}${parallelDetail}${capacityDetail ? ` · ${capacityDetail}` : ""}`;
                         return visible ? (
                           <button
                             key={bar.id}
@@ -995,8 +893,11 @@ function TimelineView({
                               width: Math.max(18, (right - left) * cell - 8),
                               ...personStyle,
                             }}
-                            title={`${view === "people" ? label : r.title}: ${displayDate(f.start)} – ${displayDate(f.end)} · ${statusDetail}${f.reason ? ` · ${f.reason}` : ""}${parallelDetail}${capacityDetail ? ` · ${capacityDetail}` : ""}`}
-                            aria-label={`${label}: ${displayDate(f.start)} – ${displayDate(f.end)} · ${statusDetail}${f.reason ? ` · ${f.reason}` : ""}${parallelDetail}${capacityDetail ? ` · ${capacityDetail}` : ""}`}
+                            title={[barLabel, holidayDetail]
+                              .filter(Boolean)
+                              .join("\n")}
+                            aria-label={barLabel}
+                            aria-description={holidayDetail || undefined}
                             onClick={() => onEdit(bar.feature)}
                           >
                             <span className="timeline-bar-title">
@@ -1021,37 +922,44 @@ function TimelineView({
                             title={`${label}: ${f.reason ?? "Not scheduled"}`}
                             onClick={() => onEdit(bar.feature)}
                           >
-                            {view === "people" ? `${bar.title} · ` : ""}
+                            {view === "people" || bar.feature.occurrenceGroupId
+                              ? `${bar.title} · `
+                              : ""}
                             {statusDetail} · {f.reason ?? "Not scheduled"}
                           </button>
                         ) : null;
                       })}
                       {view === "features" &&
                         !r.child &&
-                        r.feature?.committed &&
-                        r.feature.commitment &&
-                        r.feature.commitment.end >= start &&
-                        r.feature.commitment.end <= dates.at(-1)! && (
-                          <span
-                            className="timeline-accepted-date"
-                            role="img"
-                            tabIndex={0}
-                            aria-label={`${r.feature.title}: accepted delivery date ${r.feature.commitment.end}`}
-                            title={`${r.feature.title}: accepted delivery date ${r.feature.commitment.end}`}
-                            style={{
-                              left:
-                                rawOffset(r.feature.commitment.end) * cell +
-                                cell / 2,
-                            }}
-                          >
-                            <span>
-                              Accepted{" "}
-                              {format(
-                                parseISO(r.feature.commitment.end),
-                                "MMM d",
-                              )}
-                            </span>
-                          </span>
+                        r.bars.map(
+                          ({ feature: occurrence }) =>
+                            occurrence.committed &&
+                            occurrence.commitment &&
+                            occurrence.commitment.end >= start &&
+                            occurrence.commitment.end <= dates.at(-1)! && (
+                              <span
+                                key={occurrence.id}
+                                className="timeline-accepted-date"
+                                role="img"
+                                tabIndex={0}
+                                aria-label={`${occurrence.title}: accepted delivery date ${occurrence.commitment.end}`}
+                                title={`${occurrence.title}: accepted delivery date ${occurrence.commitment.end}`}
+                                style={{
+                                  left:
+                                    rawOffset(occurrence.commitment.end) *
+                                      cell +
+                                    cell / 2,
+                                }}
+                              >
+                                <span>
+                                  Accepted{" "}
+                                  {format(
+                                    parseISO(occurrence.commitment.end),
+                                    "MMM d",
+                                  )}
+                                </span>
+                              </span>
+                            ),
                         )}
                     </div>
                   );

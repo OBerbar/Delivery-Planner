@@ -17,6 +17,85 @@ test.afterEach(async ({ page }) => {
   expect(issues.get(page)).toEqual([]);
 });
 
+test("feature holiday tooltips identify affected assignees even with absence rows hidden", async ({
+  page,
+  request,
+}, testInfo) => {
+  const state = populatedFixture();
+  state.features[0].priority = 2;
+  state.holidays.push(
+    { id: "all", appId: "a", date: "2030-01-15", name: "Founders Day" },
+    {
+      id: "other",
+      appId: "a",
+      date: "2030-01-15",
+      name: "Local fair",
+      personIds: ["p"],
+    },
+  );
+  const { revision } = await (await request.get("/api/state")).json();
+  expect(
+    (await request.put("/api/state", { data: { revision, state } })).ok(),
+  ).toBeTruthy();
+  const before = await (await request.get("/api/state")).json();
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Collapse leaves and holidays" })
+    .click();
+  const mixed = page.locator('[data-track-feature-id="mixed"]');
+  const solo = page.locator('[data-track-feature-id="long"]');
+  const selected = '[data-date="2030-01-14"]';
+  const shared = '[data-date="2030-01-15"]';
+  await expect(mixed.locator(selected)).toHaveClass(/holiday/);
+  await expect(mixed.locator(selected)).toHaveAttribute(
+    "title",
+    /Winter break.*Sam/,
+  );
+  await expect(mixed.locator(selected)).not.toHaveAttribute("title", /Alex/);
+  await expect(solo.locator(selected)).not.toHaveClass(/holiday/);
+  await expect(solo.locator(selected)).not.toHaveAttribute(
+    "title",
+    /Winter break/,
+  );
+  await expect(mixed.locator(shared)).toHaveAttribute(
+    "title",
+    /Founders Day.*Alex, Sam/,
+  );
+  await expect(mixed.locator(shared)).toHaveAttribute(
+    "title",
+    /Local fair.*Alex/,
+  );
+  await expect(mixed.locator(shared)).not.toHaveAttribute(
+    "title",
+    /Local fair.*Alex, Sam/,
+  );
+  await expect(solo.locator(shared)).not.toHaveAttribute("title", /Sam/);
+  const bar = mixed.locator(".timeline-bar");
+  await bar.focus();
+  await expect(bar).toHaveAccessibleDescription(/Winter break.*Sam/);
+  for (const [width, height] of [
+    [1440, 1000],
+    [744, 1133],
+    [1133, 744],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await mixed.locator(selected).hover({ position: { x: 3, y: 5 } });
+    await expect(mixed.locator(selected)).toHaveCSS(
+      "background-color",
+      "rgb(239, 233, 212)",
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(`feature-holidays-${width}.png`),
+    });
+  }
+  await bar.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Edit feature" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await (await request.get("/api/state")).json()).toEqual(before);
+});
+
 test("calendar-only absences collapse with keyboard, stay collapsed across groupings and reopen without saving", async ({
   page,
   request,

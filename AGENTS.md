@@ -20,6 +20,8 @@ This repository is the single source of application code: https://github.com/OBe
 
 Before staging, inspect the complete file list and diff for private data. Generated output, personal databases, backups and .private/ are always local-only. Test using synthetic data. Source and application ZIPs must be built from the same clean tagged commit.
 
+Before finishing a change, push verified commits to the feature branch on the canonical GitHub repository and confirm that its remote head matches the local commit. After an approved merge, fetch and verify that GitHub's default branch contains the merged changes. Fast-forward a clean local main to match it. Report any failed checks or changes that remain local.
+
 ## Public content boundary
 
 Keep public documentation focused on using, contributing to and maintaining the application. Marketing drafts, launch strategy, private product decisions, personal work records and review notes belong in ignored local storage and must not be committed. Public examples and screenshots must use fictional data. Review both the file contents and intended audience before publishing; absence of credentials alone does not make a document appropriate for public release.

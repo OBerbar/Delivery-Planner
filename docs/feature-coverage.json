@@ -72,7 +72,9 @@
         "tests/date-status.test.ts",
         "tests/date-status.spec.ts",
         "tests/feature-blocked.test.ts",
-        "tests/feature-blocked.spec.ts"
+        "tests/feature-blocked.spec.ts",
+        "tests/planning-filters.spec.ts",
+        "tests/feature-filters.test.ts"
       ]
     },
     {
@@ -108,7 +110,12 @@
         "Search features",
         "Save feature",
         "Cancel",
-        "Feature blocked"
+        "Feature blocked",
+        "Filter by person",
+        "Filter by sprint",
+        "Filter by status",
+        "Filter by risk",
+        "Reset filters"
       ],
       "tests": [
         "tests/full-qa.spec.ts",
@@ -120,7 +127,9 @@
         "tests/date-status-migration.spec.ts",
         "tests/feature-blocked.test.ts",
         "tests/feature-blocked.spec.ts",
-        "tests/delivery-setup.spec.ts"
+        "tests/delivery-setup.spec.ts",
+        "tests/planning-filters.spec.ts",
+        "tests/feature-filters.test.ts"
       ]
     },
     {
@@ -249,7 +258,12 @@
         "Save holiday",
         "Clear selection"
       ],
-      "tests": ["tests/calendar-templates.spec.ts", "tests/full-qa.spec.ts"]
+      "tests": [
+        "tests/calendar-templates.spec.ts",
+        "tests/full-qa.spec.ts",
+        "tests/availability-timeline.spec.ts",
+        "tests/timeline-view.spec.ts"
+      ]
     },
     {
       "id": "templates",
@@ -436,11 +450,12 @@
     },
     {
       "id": "compact-navigation",
-      "title": "Collapsible navigation and full-width page layout",
+      "title": "Sidebar idle collapse, app picker, screen scroll position and full-width page layout",
       "manualAnchor": "getting-started",
       "fields": ["Expand navigation", "Collapse navigation", "Current app"],
       "tests": [
         "tests/sidebar.spec.ts",
+        "tests/maintenance.spec.ts",
         "tests/app-layout.spec.ts",
         "tests/full-qa.spec.ts"
       ]
@@ -469,14 +484,17 @@
     },
     {
       "id": "what-if",
-      "title": "Temporary What-if workspace",
+      "title": "Temporary What-if workspace with meaningful, explained feature comparisons",
       "manualAnchor": "what-if",
       "fields": [
         "What-if planning",
         "Compare with saved plan",
         "Apply experiment",
         "Discard experiment",
-        "Undo last change"
+        "Undo last change",
+        "What changed",
+        "Delivery unchanged",
+        "Feature comparison details"
       ],
       "tests": ["tests/what-if.test.ts", "tests/what-if.spec.ts"]
     },
@@ -551,7 +569,7 @@
     },
     {
       "id": "feature-overview",
-      "title": "Read-only feature forecast, effort and constraints overview",
+      "title": "Read-only feature overview with prioritized person forecast summaries and expandable scheduling evidence",
       "manualAnchor": "feature-overview",
       "fields": [
         "Feature overview",
@@ -571,11 +589,50 @@
         "Close overview",
         "Edit feature",
         "View on timeline",
-        "Saved estimate"
+        "Saved estimate",
+        "View scheduling details",
+        "Sets delivery date",
+        "Prevents a complete forecast"
       ],
       "tests": [
         "tests/feature-overview.test.ts",
         "tests/feature-overview.spec.ts"
+      ]
+    },
+    {
+      "id": "occurrences",
+      "title": "Repeated task occurrences with separate sprint estimates and shared timeline rows",
+      "manualAnchor": "occurrences",
+      "fields": [
+        "Occurrences",
+        "Add occurrence",
+        "Editing occurrence",
+        "Delete occurrence",
+        "Assigned sprint",
+        "Save feature"
+      ],
+      "tests": [
+        "tests/occurrences.test.ts",
+        "tests/occurrences-batch.test.ts",
+        "tests/timeline-occurrences.test.ts",
+        "tests/occurrences.spec.ts"
+      ]
+    },
+    {
+      "id": "feature-backlog",
+      "title": "Feature backlog with preserved data and released timeline capacity",
+      "manualAnchor": "feature-backlog",
+      "fields": [
+        "Placement",
+        "Timeline features",
+        "Backlog features",
+        "Move to backlog",
+        "Move to timeline",
+        "No sprint assigned"
+      ],
+      "tests": [
+        "tests/feature-backlog.test.ts",
+        "tests/feature-backlog.spec.ts"
       ]
     }
   ]

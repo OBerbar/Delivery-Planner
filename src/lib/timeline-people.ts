@@ -1,5 +1,6 @@
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import type { Feature, PlannerState } from "./model";
+import { groupOccurrences } from "./occurrences";
 import { featureWork } from "./feature-work";
 import { dateStatus, FEATURE_BLOCKED_COLOR } from "./date-status";
 import { today } from "./model";
@@ -41,7 +42,7 @@ export function peopleTimelineRows(
     differenceInCalendarDays(parseISO(date), parseISO(start));
   const width = (offset(end) + 1) * cell;
   const features = state.features
-    .filter((f) => f.appId === appId)
+    .filter((f) => f.appId === appId && f.placement !== "backlog")
     .sort((a, b) => a.priority - b.priority);
   const byPerson = new Map<string, TimelineWorkBar[]>();
   for (const feature of features) {
@@ -137,7 +138,7 @@ export function peopleTimelineRows(
       personId,
       title: state.people.find((p) => p.id === personId)!.name,
       sub: bars.length
-        ? `${bars.length} assigned feature${bars.length === 1 ? "" : "s"}`
+        ? `${groupOccurrences(bars.map((b) => b.feature)).length} assigned feature${groupOccurrences(bars.map((b) => b.feature)).length === 1 ? "" : "s"}${groupOccurrences(bars.map((b) => b.feature)).length < bars.length ? ` · ${bars.length} occurrences` : ""}`
         : "No assigned features",
       bars,
       height,

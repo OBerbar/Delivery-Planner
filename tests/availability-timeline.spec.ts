@@ -115,7 +115,7 @@ test("calendar-only timeline shows named holiday ranges and partial leave in bot
   await expect(holiday).toBeVisible();
 });
 
-test("selected holiday shades only its person and work remains editable", async ({
+test("selected holiday shades the feature and only the affected task and person", async ({
   page,
   request,
 }) => {
@@ -172,11 +172,16 @@ test("selected holiday shades only its person and work remains editable", async 
   await page
     .getByRole("button", { name: "Expand Working feature", exact: true })
     .click();
-  await expect(
-    page.locator(
-      '.timeline-track:not([data-person-id]) .grid-cell.holiday[data-date="2026-10-12"]',
-    ),
-  ).toHaveCount(0);
+  const feature = page.locator('[data-track-feature-id="feature"]');
+  const holiday = feature.locator('[data-date="2026-10-12"]');
+  await expect(holiday).toHaveClass(/holiday/);
+  await holiday.hover({ position: { x: 3, y: 5 } });
+  await expect(holiday).toHaveAttribute("title", /Autumn break.*Alex/);
+  await expect(holiday).not.toHaveAttribute("title", /Sam/);
+  await expect(feature.locator(".timeline-bar")).toHaveAttribute(
+    "title",
+    /Autumn break.*Alex/,
+  );
   await expect(
     alex.locator('.grid-cell.holiday[data-date="2026-10-12"]'),
   ).toHaveCount(1);
